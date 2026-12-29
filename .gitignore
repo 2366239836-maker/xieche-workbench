@@ -1,0 +1,6 @@
+.DS_Store
+ocr_helper
+ocr_helper.swift
+server.py
+*.command
+supabase_setup.sql
