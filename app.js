@@ -455,48 +455,65 @@
     pill.classList.toggle('connected', !!connected);
   }
 
-  async function pushToCloudNow() {
+  async function pushToCloudNow(showFeedback = false) {
     const cfg = AppDB.getSyncConfig();
-    if (!cfg || isSyncingCloud) return;
+    if (!cfg) return false;
+    if (isSyncingCloud) return false;
     isSyncingCloud = true;
-    updateCloudPill('☁️ 同步中...', true);
+    updateCloudPill('☁️ 上传中...', true);
     try {
+      state.updatedAt = Date.now();
+      await AppDB.saveState(state);
       await AppDB.cloudPush(cfg, state);
       const now = new Date();
       const t = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
       updateCloudPill(`☁️ 云端已同步 ${t}`, true);
+      if (showFeedback) {
+        const bkCount = getSession() ? getSession().bookings.length : 0;
+        showToast(`✅ 已上传到云端（当前场次 ${bkCount} 条预约）`);
+      }
+      return true;
     } catch (err) {
-      updateCloudPill('☁️ 同步重试中', true);
+      updateCloudPill('☁️ 同步失败', false);
+      if (showFeedback) showToast(err.message || '上传云端失败，请检查口令');
       console.warn('Cloud push error:', err);
+      return false;
     } finally {
       isSyncingCloud = false;
     }
   }
 
-  async function pullFromCloud(silent = true) {
+  async function pullFromCloud(silent = true, forcePull = false) {
     const cfg = AppDB.getSyncConfig();
     if (!cfg || isSyncingCloud) return false;
     isSyncingCloud = true;
     if (!silent) updateCloudPill('☁️ 拉取中...', true);
     try {
       const remote = await AppDB.cloudPull(cfg);
-      if (remote && remote.payload && Array.isArray(remote.payload.sessions)) {
-        const remoteTs = Number(remote.updated_at || remote.payload.updatedAt || 0);
-        const localTs = Number(state.updatedAt || 0);
-        if (remoteTs > localTs) {
-          state = remote.payload;
-          state.updatedAt = remoteTs;
-          await AppDB.saveState(state);
-          renderAll();
-          if (!silent) showToast('已从云端同步最新数据！');
-        } else if (localTs > remoteTs) {
-          await AppDB.cloudPush(cfg, state);
-        }
-      } else {
-        // 云端该房间尚无数据，把本地数据首次推送上去
-        state.updatedAt = state.updatedAt || Date.now();
+      const hasRemoteData =
+        remote &&
+        remote.payload &&
+        Array.isArray(remote.payload.sessions) &&
+        remote.payload.sessions.length > 0;
+      const remoteTs = hasRemoteData ? Number(remote.updated_at || remote.payload.updatedAt || 0) : 0;
+      const localTs = Number(state.updatedAt || 0);
+
+      if (hasRemoteData && (forcePull || remoteTs > localTs)) {
+        state = remote.payload;
+        state.updatedAt = remoteTs || Date.now();
+        await AppDB.saveState(state);
+        renderAll();
+        if (!silent) showToast('✅ 已从云端拉取最新数据！');
+      } else if (!hasRemoteData || localTs > remoteTs || (remoteTs === 0 && !forcePull)) {
+        // 云端为空、或本机更新、或首次初始化（两端时间戳都是0）→ 主动把本机数据推到云端
+        state.updatedAt = Date.now();
+        await AppDB.saveState(state);
         await AppDB.cloudPush(cfg, state);
+        if (!silent) showToast('✅ 已将本机数据上传到云端！');
+      } else if (!silent) {
+        showToast('✅ 本机与云端已是最新一致');
       }
+
       const now = new Date();
       const t = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
       updateCloudPill(`☁️ 云端已同步 ${t}`, true);
@@ -2043,8 +2060,9 @@
       $('#syncRoom').value = cfg && cfg.provider === 'supabase' ? cfg.room : 'xieche-2027';
 
       $('#btnDisconnectSync').style.display = cfg ? 'inline-flex' : 'none';
+      $('#btnForcePush').style.display = cfg ? 'inline-flex' : 'none';
+      $('#btnForcePull').style.display = cfg ? 'inline-flex' : 'none';
       $('#btnCopyPairLink').style.display = cfg ? 'inline-flex' : 'none';
-      $('#btnSyncNow').style.display = cfg ? 'inline-flex' : 'none';
       $('#syncStatusDetail').textContent = cfg
         ? `当前已连接云端（${cfg.provider === 'gist' ? 'GitHub 私密账本' : 'Supabase 房间 ' + cfg.room}），电脑/手机/平板联网自动实时同步`
         : '当前状态：仅本地保存（未连接云端）';
@@ -2091,8 +2109,12 @@
       }
     });
 
-    $('#btnSyncNow').addEventListener('click', async () => {
-      await pullFromCloud(false);
+    $('#btnForcePush').addEventListener('click', async () => {
+      await pushToCloudNow(true);
+    });
+
+    $('#btnForcePull').addEventListener('click', async () => {
+      await pullFromCloud(false, true);
     });
 
     $('#btnCopyPairLink').addEventListener('click', async () => {
@@ -2139,9 +2161,14 @@
         if (!parsed || !Array.isArray(parsed.sessions)) throw new Error('格式无效');
         if (!confirm('导入备份将覆盖当前全部场次数据，确定继续吗？')) return;
         state = parsed;
-        await persist();
+        state.updatedAt = Date.now();
+        await AppDB.saveState(state);
         renderAll();
-        showToast('备份已成功恢复！');
+        if (AppDB.getSyncConfig()) {
+          await pushToCloudNow(true);
+        } else {
+          showToast('备份已恢复到本机（如需同步手机，请先点右上角连接云端同步）');
+        }
       } catch (_) {
         alert('备份文件格式不正确，请选择本工作台导出的 JSON 文件。');
       }
@@ -2188,7 +2215,8 @@
 
     if (AppDB.getSyncConfig()) {
       updateCloudPill('☁️ 连接中...', true);
-      await pullFromCloud(!importedCfg);
+      // 如果是通过配对链接首次打开，强制从云端拉取最新数据
+      await pullFromCloud(!importedCfg, !!importedCfg);
       if (importedCfg) {
         showToast('📱 已自动配对云端账本并完成同步！');
       }
