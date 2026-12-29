@@ -2098,11 +2098,17 @@
     $('#btnCopyPairLink').addEventListener('click', async () => {
       const cfg = AppDB.getSyncConfig();
       if (!cfg) return;
-      const base = window.location.origin + window.location.pathname;
+      const isLocal =
+        window.location.protocol === 'file:' ||
+        window.location.hostname === '127.0.0.1' ||
+        window.location.hostname === 'localhost';
+      const base = isLocal
+        ? 'https://2366239836-maker.github.io/xieche-workbench/'
+        : window.location.origin + window.location.pathname;
       const pairUrl = base + AppDB.encodePairingHash(cfg);
       try {
         await navigator.clipboard.writeText(pairUrl);
-        showToast('已复制手机/平板一键配对链接！发到微信打开即可自动同步');
+        showToast('已复制公网配对链接！发到微信/Safari打开即可同步');
       } catch (_) {
         prompt('复制此链接发到手机或平板打开：', pairUrl);
       }
