@@ -2041,108 +2041,126 @@
 
     // ==================== 云端同步设置弹窗 ====================
     function toggleSyncProviderFields() {
-      const prov = $('#syncProvider').value;
-      $('#syncGistFields').style.display = prov === 'gist' ? 'flex' : 'none';
-      $('#syncSupabaseFields').style.display = prov === 'supabase' ? 'flex' : 'none';
+      const provEl = $('#syncProvider');
+      if (!provEl) return;
+      const prov = provEl.value;
+      if ($('#syncGistFields')) $('#syncGistFields').style.display = prov === 'gist' ? 'flex' : 'none';
+      if ($('#syncSupabaseFields')) $('#syncSupabaseFields').style.display = prov === 'supabase' ? 'flex' : 'none';
     }
-    $('#syncProvider').addEventListener('change', toggleSyncProviderFields);
+    if ($('#syncProvider')) $('#syncProvider').addEventListener('change', toggleSyncProviderFields);
 
     function refreshSyncModalUI() {
       const cfg = AppDB.getSyncConfig();
       const defaultGist = AppDB.DEFAULT_GIST_ID && !AppDB.DEFAULT_GIST_ID.startsWith('__') ? AppDB.DEFAULT_GIST_ID : '';
-      $('#syncProvider').value = cfg && cfg.provider === 'supabase' ? 'supabase' : 'gist';
+      if ($('#syncProvider')) $('#syncProvider').value = cfg && cfg.provider === 'supabase' ? 'supabase' : 'gist';
       toggleSyncProviderFields();
 
-      $('#syncGistId').value = cfg && cfg.provider === 'gist' ? cfg.gistId : defaultGist;
-      $('#syncGistToken').value = cfg && cfg.provider === 'gist' ? cfg.token : '';
-      $('#syncUrl').value = cfg && cfg.provider === 'supabase' ? cfg.url : '';
-      $('#syncKey').value = cfg && cfg.provider === 'supabase' ? cfg.key : '';
-      $('#syncRoom').value = cfg && cfg.provider === 'supabase' ? cfg.room : 'xieche-2027';
+      if ($('#syncGistId')) $('#syncGistId').value = cfg && cfg.provider === 'gist' ? cfg.gistId : defaultGist;
+      if ($('#syncGistToken')) $('#syncGistToken').value = cfg && cfg.provider === 'gist' ? cfg.token : '';
+      if ($('#syncUrl')) $('#syncUrl').value = cfg && cfg.provider === 'supabase' ? cfg.url : '';
+      if ($('#syncKey')) $('#syncKey').value = cfg && cfg.provider === 'supabase' ? cfg.key : '';
+      if ($('#syncRoom')) $('#syncRoom').value = cfg && cfg.provider === 'supabase' ? cfg.room : 'xieche-2027';
 
-      $('#btnDisconnectSync').style.display = cfg ? 'inline-flex' : 'none';
-      $('#btnForcePush').style.display = cfg ? 'inline-flex' : 'none';
-      $('#btnForcePull').style.display = cfg ? 'inline-flex' : 'none';
-      $('#btnCopyPairLink').style.display = cfg ? 'inline-flex' : 'none';
-      $('#syncStatusDetail').textContent = cfg
-        ? `当前已连接云端（${cfg.provider === 'gist' ? 'GitHub 私密账本' : 'Supabase 房间 ' + cfg.room}），电脑/手机/平板联网自动实时同步`
-        : '当前状态：仅本地保存（未连接云端）';
+      if ($('#btnDisconnectSync')) $('#btnDisconnectSync').style.display = cfg ? 'inline-flex' : 'none';
+      if ($('#btnForcePush')) $('#btnForcePush').style.display = cfg ? 'inline-flex' : 'none';
+      if ($('#btnForcePull')) $('#btnForcePull').style.display = cfg ? 'inline-flex' : 'none';
+      if ($('#btnCopyPairLink')) $('#btnCopyPairLink').style.display = cfg ? 'inline-flex' : 'none';
+      if ($('#syncStatusDetail')) {
+        $('#syncStatusDetail').textContent = cfg
+          ? `当前已连接云端（${cfg.provider === 'gist' ? 'GitHub 私密账本' : 'Supabase 房间 ' + cfg.room}），电脑/手机/平板联网自动实时同步`
+          : '当前状态：仅本地保存（未连接云端）';
+      }
     }
 
-    $('#btnOpenSyncModal').addEventListener('click', () => {
-      refreshSyncModalUI();
-      $('#syncModal').hidden = false;
-    });
+    if ($('#btnOpenSyncModal')) {
+      $('#btnOpenSyncModal').addEventListener('click', () => {
+        refreshSyncModalUI();
+        $('#syncModal').hidden = false;
+      });
+    }
 
-    $('#btnCopySyncSQL').addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(AppDB.SUPABASE_SETUP_SQL);
-        showToast('已复制建表 SQL，去 Supabase SQL Editor 粘贴运行即可');
-      } catch (_) {
-        prompt('请复制以下 SQL：', AppDB.SUPABASE_SETUP_SQL);
-      }
-    });
-
-    $('#btnSaveSyncConfig').addEventListener('click', async () => {
-      const prov = $('#syncProvider').value;
-      if (prov === 'gist') {
-        const gistId = $('#syncGistId').value.trim();
-        const token = $('#syncGistToken').value.trim();
-        if (!gistId || !token) {
-          showToast('请填入云端账本 ID 和同步专用口令');
-          return;
+    if ($('#btnCopySyncSQL')) {
+      $('#btnCopySyncSQL').addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(AppDB.SUPABASE_SETUP_SQL);
+          showToast('已复制建表 SQL，去 Supabase SQL Editor 粘贴运行即可');
+        } catch (_) {
+          prompt('请复制以下 SQL：', AppDB.SUPABASE_SETUP_SQL);
         }
-        AppDB.saveSyncConfig({ provider: 'gist', gistId, token });
-      } else {
-        const url = $('#syncUrl').value.trim();
-        const key = $('#syncKey').value.trim();
-        const room = $('#syncRoom').value.trim();
-        if (!url || !key || !room) {
-          showToast('请填完整 URL、Anon Key 和房间号');
-          return;
+      });
+    }
+
+    if ($('#btnSaveSyncConfig')) {
+      $('#btnSaveSyncConfig').addEventListener('click', async () => {
+        const prov = $('#syncProvider') ? $('#syncProvider').value : 'gist';
+        if (prov === 'gist') {
+          const gistId = $('#syncGistId').value.trim();
+          const token = $('#syncGistToken').value.trim();
+          if (!gistId || !token) {
+            showToast('请填入云端账本 ID 和同步专用口令');
+            return;
+          }
+          AppDB.saveSyncConfig({ provider: 'gist', gistId, token });
+        } else {
+          const url = $('#syncUrl').value.trim();
+          const key = $('#syncKey').value.trim();
+          const room = $('#syncRoom').value.trim();
+          if (!url || !key || !room) {
+            showToast('请填完整 URL、Anon Key 和房间号');
+            return;
+          }
+          AppDB.saveSyncConfig({ provider: 'supabase', url, key, room });
         }
-        AppDB.saveSyncConfig({ provider: 'supabase', url, key, room });
-      }
-      const ok = await pullFromCloud(false);
-      refreshSyncModalUI();
-      if (ok) {
-        showToast('☁️ 云端同步已开启！点「📱 复制手机一键配对链接」发到手机即可同步');
-      }
-    });
+        const ok = await pullFromCloud(false);
+        refreshSyncModalUI();
+        if (ok) {
+          showToast('☁️ 云端同步已开启！点「📱 复制手机一键配对链接」发到手机即可同步');
+        }
+      });
+    }
 
-    $('#btnForcePush').addEventListener('click', async () => {
-      await pushToCloudNow(true);
-    });
+    if ($('#btnForcePush')) {
+      $('#btnForcePush').addEventListener('click', async () => {
+        await pushToCloudNow(true);
+      });
+    }
 
-    $('#btnForcePull').addEventListener('click', async () => {
-      await pullFromCloud(false, true);
-    });
+    if ($('#btnForcePull')) {
+      $('#btnForcePull').addEventListener('click', async () => {
+        await pullFromCloud(false, true);
+      });
+    }
 
-    $('#btnCopyPairLink').addEventListener('click', async () => {
-      const cfg = AppDB.getSyncConfig();
-      if (!cfg) return;
-      const isLocal =
-        window.location.protocol === 'file:' ||
-        window.location.hostname === '127.0.0.1' ||
-        window.location.hostname === 'localhost';
-      const base = isLocal
-        ? 'https://2366239836-maker.github.io/xieche-workbench/'
-        : window.location.origin + window.location.pathname;
-      const pairUrl = base + AppDB.encodePairingHash(cfg);
-      try {
-        await navigator.clipboard.writeText(pairUrl);
-        showToast('已复制公网配对链接！发到微信/Safari打开即可同步');
-      } catch (_) {
-        prompt('复制此链接发到手机或平板打开：', pairUrl);
-      }
-    });
+    if ($('#btnCopyPairLink')) {
+      $('#btnCopyPairLink').addEventListener('click', async () => {
+        const cfg = AppDB.getSyncConfig();
+        if (!cfg) return;
+        const isLocal =
+          window.location.protocol === 'file:' ||
+          window.location.hostname === '127.0.0.1' ||
+          window.location.hostname === 'localhost';
+        const base = isLocal
+          ? 'https://2366239836-maker.github.io/xieche-workbench/'
+          : window.location.origin + window.location.pathname;
+        const pairUrl = base + AppDB.encodePairingHash(cfg);
+        try {
+          await navigator.clipboard.writeText(pairUrl);
+          showToast('已复制公网配对链接！发到微信/Safari打开即可同步');
+        } catch (_) {
+          prompt('复制此链接发到手机或平板打开：', pairUrl);
+        }
+      });
+    }
 
-    $('#btnDisconnectSync').addEventListener('click', () => {
-      if (!confirm('断开后将仅在本地浏览器保存，云端数据不会被删除。确定断开吗？')) return;
-      AppDB.saveSyncConfig(null);
-      updateCloudPill('☁️ 云端同步', false);
-      refreshSyncModalUI();
-      showToast('已断开云端同步');
-    });
+    if ($('#btnDisconnectSync')) {
+      $('#btnDisconnectSync').addEventListener('click', () => {
+        if (!confirm('断开后将仅在本地浏览器保存，云端数据不会被删除。确定断开吗？')) return;
+        AppDB.saveSyncConfig(null);
+        updateCloudPill('☁️ 云端同步', false);
+        refreshSyncModalUI();
+        showToast('已断开云端同步');
+      });
+    }
 
     // ==================== 备份与恢复 ====================
     $('#btnExportBackup').addEventListener('click', () => {
