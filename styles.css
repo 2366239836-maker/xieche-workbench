@@ -869,6 +869,47 @@ select:focus {
   text-decoration: line-through;
 }
 
+/* 半小时空档行（屏幕上浅蓝虚线提示，点击可快速填此时间；打印时为空白可手写格子） */
+.data-table tr.row-gap {
+  background: #f8fbff;
+}
+
+.data-table tr.row-gap td {
+  padding-top: 7px;
+  padding-bottom: 7px;
+  color: #64748b;
+  border-bottom: 1px dashed #cbd5e1;
+}
+
+.data-table tr.row-gap:hover {
+  background: #eff6ff;
+}
+
+.gap-time-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #3b82f6;
+  white-space: nowrap;
+}
+
+.gap-book-btn {
+  border: 1px dashed #93c5fd;
+  background: #ffffff;
+  color: #2563eb;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.gap-book-btn:hover {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
 .data-table tfoot td {
   padding: 12px 12px;
   background: #f8fafc;
@@ -1475,6 +1516,27 @@ select:focus {
 
   body.print-exclude-cancelled tr.row-cancelled {
     display: none !important;
+  }
+
+  body.print-hide-gaps tr.row-gap {
+    display: none !important;
+  }
+
+  .data-table tr.row-gap {
+    background: #ffffff !important;
+  }
+
+  .data-table tr.row-gap td {
+    height: 34px !important;
+    padding: 5px 8px !important;
+    border: 1px solid #64748b !important;
+    color: #475569 !important;
+  }
+
+  .gap-time-label {
+    color: #334155 !important;
+    font-weight: 600 !important;
+    font-size: 9.5pt !important;
   }
 
   .print-status-text {

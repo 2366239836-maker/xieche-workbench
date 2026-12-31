@@ -4,6 +4,7 @@
   let activeChannel = '微信';
   let activeTab = 'bookings';
   let onlyUnsettledInAccounting = true;
+  let showTimeGaps = true;
 
   // ==================== 工具函数 ====================
   const $ = (sel) => document.querySelector(sel);
@@ -115,6 +116,125 @@
 
     if (isPending) return 9000;
     return 8500;
+  }
+
+  /**
+   * 解析预约时间段（返回 { start, end } 分钟数；无具体时刻如“待确定”返回 null）
+   * 支持：上午 10:00-10:30、上午11：30-12:30、下午2:00-2:15、下午1:00、14:00 等
+   */
+  function parseTimeRange(timeStr) {
+    const s = String(timeStr || '').trim();
+    if (!s) return null;
+
+    const hasAfternoon = /下午/.test(s);
+    const hasEvening = /傍晚|晚上|晚/.test(s);
+    const hasNoon = /中午/.test(s);
+
+    // 匹配区间，如 10:00-10:30 / 11：30~12:30 / 2点-3点半
+    const tokenRe = /(\d{1,2})\s*(?:[:：]\s*(\d{1,2})|点(?:\s*(半)|(\d{1,2})\s*分?)?)/g;
+    const matches = [];
+    let m;
+    while ((m = tokenRe.exec(s)) !== null) {
+      let h = parseInt(m[1], 10);
+      let min = 0;
+      if (m[2] !== undefined) min = parseInt(m[2], 10) || 0;
+      else if (m[3] === '半') min = 30;
+      else if (m[4] !== undefined) min = parseInt(m[4], 10) || 0;
+      if (!isNaN(h) && h >= 0 && h <= 24) {
+        matches.push({ h, min });
+      }
+    }
+    if (matches.length === 0) return null;
+
+    let sh = matches[0].h;
+    const sm = matches[0].min;
+    if ((hasAfternoon || hasEvening) && sh < 12) sh += 12;
+    if (hasNoon && sh < 11) sh += 12;
+    const start = sh * 60 + sm;
+
+    let end = start + 30; // 单时刻默认占半小时
+    if (matches.length >= 2) {
+      let eh = matches[1].h;
+      const em = matches[1].min;
+      if ((hasAfternoon || hasEvening) && eh < 12) eh += 12;
+      if (eh * 60 + em <= start && eh < 12) eh += 12;
+      if (eh * 60 + em > start) end = eh * 60 + em;
+    }
+    return { start, end };
+  }
+
+  function fmtSlotLabel(startMin, endMin) {
+    const sh = Math.floor(startMin / 60);
+    const sm = startMin % 60;
+    const eh = Math.floor(endMin / 60);
+    const em = endMin % 60;
+    let period = '上午';
+    if (sh >= 12 && sh < 13) period = '中午';
+    else if (sh >= 13 && sh < 18) period = '下午';
+    else if (sh >= 18) period = '晚上';
+    const p2 = (n) => String(n).padStart(2, '0');
+    return `${period} ${p2(sh)}:${p2(sm)}-${p2(eh)}:${p2(em)}`;
+  }
+
+  /**
+   * 将同一天的预约列表按每 30 分钟补齐空档行（方便一眼看空档与打印后现场手写加单）
+   */
+  function buildDayRowsWithGaps(items, includeGaps) {
+    if (!includeGaps) {
+      return items.map((b) => ({ type: 'booking', booking: b }));
+    }
+
+    const timed = [];
+    const untimed = [];
+    items.forEach((b) => {
+      const range = b.status === '已取消' ? null : parseTimeRange(b.time);
+      if (range) timed.push({ booking: b, start: range.start, end: range.end, emitted: false });
+      else untimed.push(b);
+    });
+
+    if (timed.length === 0) {
+      return items.map((b) => ({ type: 'booking', booking: b }));
+    }
+
+    // 确定当天时间轴起止（默认覆盖 10:00 ~ 18:00，若预约更早或更晚则自动扩展）
+    const minStart = Math.min(...timed.map((t) => t.start));
+    const maxEnd = Math.max(...timed.map((t) => t.end));
+    const gridStart = Math.min(10 * 60, Math.floor(minStart / 30) * 30);
+    const gridEnd = Math.max(18 * 60, Math.ceil(maxEnd / 30) * 30);
+
+    const rows = [];
+    for (let slot = gridStart; slot < gridEnd; slot += 30) {
+      const slotEnd = slot + 30;
+
+      // 先放出开始时间落在本半小时（或更早未放出）的预约
+      timed.forEach((t) => {
+        if (!t.emitted && t.start < slotEnd) {
+          rows.push({ type: 'booking', booking: t.booking });
+          t.emitted = true;
+        }
+      });
+
+      // 若本半小时没有被任何有效预约占用，则插入空档行
+      const occupied = timed.some((t) => t.start < slotEnd && t.end > slot);
+      if (!occupied) {
+        rows.push({
+          type: 'gap',
+          start: slot,
+          end: slotEnd,
+          label: fmtSlotLabel(slot, slotEnd)
+        });
+      }
+    }
+
+    // 放出可能剩余的预约与无具体时刻（待确定/空白）的预约
+    timed.forEach((t) => {
+      if (!t.emitted) rows.push({ type: 'booking', booking: t.booking });
+    });
+    untimed.forEach((b) => {
+      rows.push({ type: 'booking', booking: b });
+    });
+
+    return rows;
   }
 
   /**
@@ -767,17 +887,21 @@
       const dayCars = validItems.reduce((s, i) => s + (Number(i.qty) || 1), 0);
       const dayMoney = validItems.reduce((s, i) => s + parsePriceEstimate(i.price) * (Number(i.qty) || 1), 0);
 
+      const displayRows = isTBDGroup
+        ? items.map((b) => ({ type: 'booking', booking: b }))
+        : buildDayRowsWithGaps(items, showTimeGaps);
+
       html += `
         <div class="date-group ${isTBDGroup ? 'is-tbd' : ''}" data-date-group="${escHtml(dateKey)}">
           <div class="date-group-header">
             <div class="date-group-title">${isTBDGroup ? '⏳' : '📅'} ${escHtml(fmtDateCN(dateKey))}</div>
-            <div class="date-group-stats">共 ${validItems.length} 组 · ${dayCars} 辆 · 预计 ¥${fmtMoney(dayMoney)}</div>
+            <div class="date-group-stats">共 ${validItems.length} 组 · ${dayCars} 辆<span class="no-print"> · 预计 ¥${fmtMoney(dayMoney)}</span></div>
           </div>
           <div class="table-wrap">
             <table class="data-table">
               <thead>
                 <tr>
-                  <th style="width:${isTBDGroup ? '125px' : '90px'};">${isTBDGroup ? '确定日期 / 时间' : '时间'}</th>
+                  <th style="width:${isTBDGroup ? '125px' : '116px'};">${isTBDGroup ? '确定日期 / 时间' : '时间'}</th>
                   <th style="width:155px;">联系人 / 渠道</th>
                   <th>需求内容</th>
                   <th style="width:200px;">参考图</th>
@@ -789,9 +913,24 @@
                 </tr>
               </thead>
               <tbody>
-                ${items
-                  .map(
-                    (b) => `
+                ${displayRows
+                  .map((row) => {
+                    if (row.type === 'gap') {
+                      return `
+                  <tr class="row-gap">
+                    <td><span class="gap-time-label">${escHtml(row.label)}</span></td>
+                    <td><button type="button" class="gap-book-btn no-print" data-fill-gap-date="${escHtml(dateKey)}" data-fill-gap-time="${escHtml(row.label)}">+ 空档预约</button></td>
+                    <td></td>
+                    <td></td>
+                    <td class="col-price num"></td>
+                    <td class="num"></td>
+                    <td class="col-note"></td>
+                    <td></td>
+                    <td class="no-print"></td>
+                  </tr>`;
+                    }
+                    const b = row.booking;
+                    return `
                   <tr class="${b.status === '已取消' ? 'row-cancelled' : ''}">
                     <td>
                       ${
@@ -834,8 +973,8 @@
                         <button type="button" class="btn btn-danger-ghost btn-sm" data-del-booking="${escHtml(b.id)}">删</button>
                       </div>
                     </td>
-                  </tr>`
-                  )
+                  </tr>`;
+                  })
                   .join('')}
               </tbody>
             </table>
@@ -1546,11 +1685,17 @@
 
     $('#btnCancelEditBooking').addEventListener('click', resetBookingForm);
 
-    // 预约筛选
+    // 预约筛选 + 半小时空档开关
     ['bookingSearch', 'bookingFilterDate', 'bookingFilterChannel', 'bookingFilterStatus'].forEach((id) => {
       $('#' + id).addEventListener('input', renderBookings);
       $('#' + id).addEventListener('change', renderBookings);
     });
+    if ($('#chkShowTimeGaps')) {
+      $('#chkShowTimeGaps').addEventListener('change', (e) => {
+        showTimeGaps = e.target.checked;
+        renderBookings();
+      });
+    }
 
     // 预约表格内操作（改状态、编辑、删除、补图、点击放大图）
     const rowImgPicker = document.createElement('input');
@@ -1582,6 +1727,18 @@
 
     $('#bookingGroupsContainer').addEventListener('click', async (e) => {
       const target = e.target;
+      if (target.dataset.fillGapDate) {
+        $('#bfId').value = '';
+        $('#bfDate').value = target.dataset.fillGapDate;
+        syncDateTBDButton();
+        $('#bfTime').value = target.dataset.fillGapTime || '';
+        $('#bfStatus').value = '已预约';
+        saveBookingDraft();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        $('#bfCustomer').focus();
+        showToast(`已填入空档 ${target.dataset.fillGapTime}，直接填客户名即可`);
+        return;
+      }
       if (target.matches('[data-zoom-src]')) {
         openLightbox(target.src);
         return;
@@ -1756,10 +1913,19 @@
       document.body.classList.toggle('print-exclude-cancelled', $('#pmExcludeCancelled').checked);
       document.body.classList.toggle('print-large-img', $('#pmLargeImg').checked);
 
+      const prevShowGaps = showTimeGaps;
+      const wantPrintGaps = $('#pmShowTimeGaps') ? $('#pmShowTimeGaps').checked : true;
+      if (wantPrintGaps !== showTimeGaps) {
+        showTimeGaps = wantPrintGaps;
+        renderBookings();
+      }
+      document.body.classList.toggle('print-hide-gaps', !wantPrintGaps);
+
       $('#printModal').hidden = true;
       setTimeout(() => {
         window.print();
-        // 打印后恢复原筛选
+        // 打印后恢复原筛选与空档显示设置
+        showTimeGaps = prevShowGaps;
         $('#bookingFilterDate').value = prevDateFilter;
         renderBookings();
       }, 80);
