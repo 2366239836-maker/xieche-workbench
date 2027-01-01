@@ -5,6 +5,30 @@
   let activeTab = 'bookings';
   let onlyUnsettledInAccounting = true;
   let showTimeGaps = true;
+  const COLLAPSED_KEY = 'xieche_collapsed_dates_v1';
+
+  function loadCollapsedDates() {
+    try {
+      const raw = localStorage.getItem(COLLAPSED_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return new Set(Array.isArray(arr) ? arr : []);
+    } catch (_) {
+      return new Set();
+    }
+  }
+
+  let collapsedDates = loadCollapsedDates();
+
+  function saveCollapsedDates() {
+    try {
+      localStorage.setItem(COLLAPSED_KEY, JSON.stringify(Array.from(collapsedDates)));
+    } catch (_) {}
+  }
+
+  function collapseKeyFor(dateKey) {
+    const sess = getSession();
+    return `${sess ? sess.id : 'default'}::${dateKey}`;
+  }
 
   // ==================== 工具函数 ====================
   const $ = (sel) => document.querySelector(sel);
@@ -826,11 +850,13 @@
       dateSel.value = prevDateFilter;
     }
 
-    // 统计条（排除已取消）
+    // 统计条（排除已取消；区分「实际营收（已完成）」与「预计营收」）
     const activeList = allBookings.filter((b) => b.status !== '已取消');
     const totalCars = activeList.reduce((s, b) => s + (Number(b.qty) || 1), 0);
-    const doneCount = activeList.filter((b) => b.status === '已完成').length;
+    const doneList = activeList.filter((b) => b.status === '已完成');
+    const doneCount = doneList.length;
     const tbdDateCount = activeList.filter((b) => !b.date).length;
+    const actualRevenue = doneList.reduce((s, b) => s + parsePriceEstimate(b.price) * (Number(b.qty) || 1), 0);
     const estRevenue = activeList.reduce((s, b) => s + parsePriceEstimate(b.price) * (Number(b.qty) || 1), 0);
 
     $('#bookingStatsBar').innerHTML = `
@@ -838,7 +864,8 @@
       <div class="mini-stat"><span class="mini-stat-label">总辆数</span><span class="mini-stat-val">${totalCars} 辆</span></div>
       ${tbdDateCount > 0 ? `<div class="mini-stat"><span class="mini-stat-label">待定日期意向</span><span class="mini-stat-val" style="color:var(--warning);">${tbdDateCount} 组</span></div>` : ''}
       <div class="mini-stat"><span class="mini-stat-label">已完成</span><span class="mini-stat-val green">${doneCount} 组</span></div>
-      <div class="mini-stat"><span class="mini-stat-label">预计营收</span><span class="mini-stat-val green">¥${fmtMoney(estRevenue)}</span></div>
+      <div class="mini-stat" style="border-color:var(--primary-border);background:var(--primary-soft);"><span class="mini-stat-label" style="color:var(--primary);">实际营收（已完成）</span><span class="mini-stat-val green">¥${fmtMoney(actualRevenue)}</span></div>
+      <div class="mini-stat"><span class="mini-stat-label">预计营收</span><span class="mini-stat-val">¥${fmtMoney(estRevenue)}</span></div>
     `;
 
     // 过滤
@@ -885,17 +912,23 @@
       const isTBDGroup = dateKey === '__TBD__';
       const validItems = items.filter((i) => i.status !== '已取消');
       const dayCars = validItems.reduce((s, i) => s + (Number(i.qty) || 1), 0);
+      const dayDoneItems = validItems.filter((i) => i.status === '已完成');
+      const dayActualMoney = dayDoneItems.reduce((s, i) => s + parsePriceEstimate(i.price) * (Number(i.qty) || 1), 0);
       const dayMoney = validItems.reduce((s, i) => s + parsePriceEstimate(i.price) * (Number(i.qty) || 1), 0);
+      const isCollapsed = collapsedDates.has(collapseKeyFor(dateKey));
 
       const displayRows = isTBDGroup
         ? items.map((b) => ({ type: 'booking', booking: b }))
         : buildDayRowsWithGaps(items, showTimeGaps);
 
       html += `
-        <div class="date-group ${isTBDGroup ? 'is-tbd' : ''}" data-date-group="${escHtml(dateKey)}">
+        <div class="date-group ${isTBDGroup ? 'is-tbd' : ''} ${isCollapsed ? 'collapsed' : ''}" data-date-group="${escHtml(dateKey)}">
           <div class="date-group-header">
             <div class="date-group-title">${isTBDGroup ? '⏳' : '📅'} ${escHtml(fmtDateCN(dateKey))}</div>
-            <div class="date-group-stats">共 ${validItems.length} 组 · ${dayCars} 辆<span class="no-print"> · 预计 ¥${fmtMoney(dayMoney)}</span></div>
+            <div class="date-group-stats">
+              <span>共 ${validItems.length} 组 · ${dayCars} 辆<span class="no-print">${dayActualMoney > 0 ? ` · 实收 ¥${fmtMoney(dayActualMoney)}` : ''} · 预计 ¥${fmtMoney(dayMoney)}</span></span>
+              <button type="button" class="date-toggle-btn no-print" data-toggle-date="${escHtml(dateKey)}">${isCollapsed ? '▸ 展开' : '▾ 收起'}</button>
+            </div>
           </div>
           <div class="table-wrap">
             <table class="data-table">
@@ -1727,6 +1760,14 @@
 
     $('#bookingGroupsContainer').addEventListener('click', async (e) => {
       const target = e.target;
+      if (target.dataset.toggleDate) {
+        const key = collapseKeyFor(target.dataset.toggleDate);
+        if (collapsedDates.has(key)) collapsedDates.delete(key);
+        else collapsedDates.add(key);
+        saveCollapsedDates();
+        renderBookings();
+        return;
+      }
       if (target.dataset.fillGapDate) {
         $('#bfId').value = '';
         $('#bfDate').value = target.dataset.fillGapDate;

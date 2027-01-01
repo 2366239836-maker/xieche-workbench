@@ -801,6 +801,45 @@ select:focus {
   font-size: 12px;
   color: #bfdbfe;
   font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.date-toggle-btn {
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 99px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.date-toggle-btn:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.date-group.is-tbd .date-toggle-btn {
+  border-color: var(--tbd-border);
+  background: #ffffff;
+  color: var(--tbd-text);
+}
+
+.date-group.is-tbd .date-toggle-btn:hover {
+  background: #dbeafe;
+}
+
+.date-group.collapsed .table-wrap {
+  display: none;
+}
+
+.date-group.collapsed .date-group-header {
+  border-bottom: none !important;
 }
 
 .date-group.is-tbd {
@@ -1460,6 +1499,10 @@ select:focus {
     border-radius: 0 !important;
     margin-bottom: 12px !important;
     page-break-inside: auto;
+  }
+
+  .date-group.collapsed .table-wrap {
+    display: block !important;
   }
 
   .date-group-header {
